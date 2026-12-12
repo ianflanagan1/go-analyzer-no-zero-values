@@ -14,6 +14,11 @@ type wrapper struct {
 	Label string
 }
 
+type padded struct {
+	_ model.Port
+	N int
+}
+
 // Make leaves out fields and elements.
 func Make(host string) {
 	_ = model.Server{Host: host}   // want `literal leaves out field Port, a zero model.Port: `
@@ -34,5 +39,6 @@ func Pass(host string, p model.Port) {
 	_ = [...]model.Port{p, p}
 	_ = [2]model.Port{1: p, 0: p}
 	_ = struct{ N int }{}
+	_ = padded{N: 1}
 	_ = []model.Port{}
 }

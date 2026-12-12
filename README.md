@@ -50,7 +50,7 @@ A call to any other function that returns `error`, a field (`s.err`) and `errors
 
 A package-level sentinel is proved by what this analyzer sees rather than by its name: in its own package, its initial value must be proved non-nil and no code may assign to it, and anything else is reported where it is declared, so a sentinel of another package in the module was checked there. Requiring an `Err` prefix would add nothing that check doesn't, and would refuse `io.EOF`. [go-analyzer-no-cross-package-global-assignment](https://github.com/ianflanagan1/go-analyzer-no-cross-package-global-assignment) stops another package assigning to it. A variable of another module, such as `io.EOF`, is trusted, since no analyzer here reads its code.
 
-[go-analyzer-no-value-construction-outside-parse-function](https://github.com/ianflanagan1/go-analyzer-no-value-construction-outside-parse-function) allows a zero value beside a failure under exactly these conditions, from a copy of `nozerovalues/failure.go`; a change to one is made to the other.
+[go-facts-proven-failures](https://github.com/ianflanagan1/go-facts-proven-failures) proves all of this, for this analyzer and for [go-analyzer-no-value-construction-outside-parse-function](https://github.com/ianflanagan1/go-analyzer-no-value-construction-outside-parse-function), which allows a zero value beside a failure under exactly these conditions. Its README lists the known gaps in what it proves.
 
 It reports in test files too, and doesn't report a result beside a failure being read: [go-analyzer-no-result-read-on-failure](https://github.com/ianflanagan1/go-analyzer-no-result-read-on-failure) does.
 

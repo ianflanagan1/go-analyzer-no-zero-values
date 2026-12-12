@@ -13,11 +13,12 @@ import (
 // unparen returns the cursor of the outermost parenthesised expression
 // around the expression at cur, or cur when there is none.
 func unparen(cur inspector.Cursor) inspector.Cursor {
+	outermost := cur
 	for {
-		if _, ok := cur.Parent().Node().(*ast.ParenExpr); !ok {
-			return cur
+		if _, ok := outermost.Parent().Node().(*ast.ParenExpr); !ok {
+			return outermost
 		}
-		cur = cur.Parent()
+		outermost = outermost.Parent()
 	}
 }
 
@@ -25,7 +26,7 @@ func unparen(cur inspector.Cursor) inspector.Cursor {
 // given to the blank identifier in a declaration, or a result operand
 // allowed beside a failure.
 func (c checker) exempt(cur inspector.Cursor) bool {
-	return isCompared(cur) || isBlankValue(cur) || c.Failures.isAllowedReturn(cur)
+	return isCompared(cur) || isBlankValue(cur) || c.Failures.ReturnedBesideFailure(cur)
 }
 
 // enclosingSignature returns the signature of the innermost function
@@ -49,12 +50,12 @@ func enclosingSignature(pass *analysis.Pass, cur inspector.Cursor) *types.Signat
 // isCompared reports whether the expression at cur is an operand of == or
 // !=, or a value a switch case compares with.
 func isCompared(cur inspector.Cursor) bool {
-	cur = unparen(cur)
-	switch p := cur.Parent().Node().(type) {
+	operand := unparen(cur)
+	switch p := operand.Parent().Node().(type) {
 	case *ast.BinaryExpr:
 		return p.Op == token.EQL || p.Op == token.NEQ
 	case *ast.CaseClause:
-		return cur.ParentEdgeKind() == edge.CaseClause_List
+		return operand.ParentEdgeKind() == edge.CaseClause_List
 	}
 	return false
 }
@@ -63,20 +64,21 @@ func isCompared(cur inspector.Cursor) bool {
 // the value a var declaration gives the blank identifier, as in
 // var _ Store = memStore{}.
 func isBlankValue(cur inspector.Cursor) bool {
+	value := cur
 	for {
-		p := cur.Parent().Node()
+		p := value.Parent().Node()
 		if u, ok := p.(*ast.UnaryExpr); ok && u.Op == token.AND {
-			cur = cur.Parent()
+			value = value.Parent()
 			continue
 		}
 		if _, ok := p.(*ast.ParenExpr); ok {
-			cur = cur.Parent()
+			value = value.Parent()
 			continue
 		}
 		break
 	}
-	ek, i := cur.ParentEdge()
-	spec, ok := cur.Parent().Node().(*ast.ValueSpec)
+	ek, i := value.ParentEdge()
+	spec, ok := value.Parent().Node().(*ast.ValueSpec)
 	return ok && ek == edge.ValueSpec_Values && i < len(spec.Names) && spec.Names[i].Name == "_"
 }
 
@@ -94,10 +96,10 @@ func inConstDecl(cur inspector.Cursor) bool {
 // not stored to with = and not the one value of a two-value assignment or
 // declaration.
 func isMapRead(cur inspector.Cursor) bool {
-	cur = unparen(cur)
-	switch p := cur.Parent().Node().(type) {
+	index := unparen(cur)
+	switch p := index.Parent().Node().(type) {
 	case *ast.AssignStmt:
-		if cur.ParentEdgeKind() == edge.AssignStmt_Lhs {
+		if index.ParentEdgeKind() == edge.AssignStmt_Lhs {
 			return p.Tok != token.ASSIGN && p.Tok != token.DEFINE
 		}
 		return len(p.Lhs) != 2 || len(p.Rhs) != 1
@@ -110,9 +112,9 @@ func isMapRead(cur inspector.Cursor) bool {
 // nilTarget returns the type that the nil at cur is given to, or nil when
 // it can't tell. go/types leaves nil untyped, so this reads the context.
 func nilTarget(pass *analysis.Pass, cur inspector.Cursor) types.Type {
-	cur = unparen(cur)
-	ek, i := cur.ParentEdge()
-	parent := cur.Parent()
+	place := unparen(cur)
+	ek, i := place.ParentEdge()
+	parent := place.Parent()
 	switch p := parent.Node().(type) {
 	case *ast.CallExpr:
 		if ek == edge.CallExpr_Args {
@@ -127,23 +129,42 @@ func nilTarget(pass *analysis.Pass, cur inspector.Cursor) types.Type {
 			return pass.TypesInfo.TypeOf(p.Type)
 		}
 	case *ast.ReturnStmt:
-		if sig := enclosingSignature(pass, cur); sig != nil && sig.Results().Len() == len(p.Results) {
-			return sig.Results().At(i).Type()
-		}
+		return resultType(pass, parent, p, i)
 	case *ast.CompositeLit:
 		return elementType(literalUnder(pass, p), i)
 	case *ast.KeyValueExpr:
 		return keyValueType(pass, parent, p, ek)
 	case *ast.SendStmt:
-		if ch, ok := typeUnder(pass, p.Chan).(*types.Chan); ok && ek == edge.SendStmt_Value {
-			return ch.Elem()
+		if ek == edge.SendStmt_Value {
+			return sentType(pass, p)
 		}
 	}
 	return nil
 }
 
+// resultType returns the type of the result that operand i of the return
+// ret, at cur, is given to, or nil when the function around it doesn't have
+// one result for each operand.
+func resultType(pass *analysis.Pass, cur inspector.Cursor, ret *ast.ReturnStmt, i int) types.Type {
+	sig := enclosingSignature(pass, cur)
+	if sig == nil || sig.Results().Len() != len(ret.Results) {
+		return nil
+	}
+	return sig.Results().At(i).Type()
+}
+
+// sentType returns the type of the elements of the channel that send sends
+// to, or nil when it can't tell.
+func sentType(pass *analysis.Pass, send *ast.SendStmt) types.Type {
+	if ch, ok := typeUnder(pass, send.Chan).(*types.Chan); ok {
+		return ch.Elem()
+	}
+	return nil
+}
+
 // argType returns the type of the parameter that argument i of call is
-// given to, or the type a conversion converts to.
+// given to, or the type a conversion converts to. It returns nil for a
+// built-in function's, which has no declared type.
 func argType(pass *analysis.Pass, call *ast.CallExpr, i int) types.Type {
 	if tv := pass.TypesInfo.Types[call.Fun]; tv.IsType() {
 		return tv.Type
@@ -157,19 +178,24 @@ func argType(pass *analysis.Pass, call *ast.CallExpr, i int) types.Type {
 	if !ok {
 		return nil
 	}
-	n := sig.Params().Len()
-	if sig.Variadic() && i >= n-1 {
-		last := sig.Params().At(n - 1).Type()
-		if call.Ellipsis.IsValid() {
-			return last
-		}
-		if s, ok := last.Underlying().(*types.Slice); ok {
-			return s.Elem()
-		}
-		return nil
+	if last := sig.Params().Len() - 1; sig.Variadic() && i >= last {
+		return variadicType(sig.Params().At(last).Type(), call)
 	}
-	if i < n {
+	if i < sig.Params().Len() {
 		return sig.Params().At(i).Type()
+	}
+	return nil
+}
+
+// variadicType returns the type that an argument call gives its callee's
+// variadic parameter, of type t, is given to: the slice's own, when the call
+// spreads one, or its element's.
+func variadicType(t types.Type, call *ast.CallExpr) types.Type {
+	if call.Ellipsis.IsValid() {
+		return t
+	}
+	if s, ok := t.Underlying().(*types.Slice); ok {
+		return s.Elem()
 	}
 	return nil
 }

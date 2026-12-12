@@ -66,6 +66,21 @@ func Struct[T ~struct{ P int }]() T {
 	return T{} // want `zero value of T: `
 }
 
+type shaped interface{ ~struct{ P int } }
+
+// Embedded makes an empty literal of a type parameter whose constraint embeds the one that gives its core type.
+func Embedded[T interface{ shaped }]() T {
+	return T{} // want `zero value of T: `
+}
+
+// Comparable makes an empty literal of a type parameter whose constraint lists comparable before its core type.
+func Comparable[T interface {
+	comparable
+	~struct{ P int }
+}]() T {
+	return T{} // want `zero value of T: `
+}
+
 // Beside returns a zero value of a type parameter beside an error checked to be non-nil.
 func Beside[T any](err error) (T, error) {
 	var zero T

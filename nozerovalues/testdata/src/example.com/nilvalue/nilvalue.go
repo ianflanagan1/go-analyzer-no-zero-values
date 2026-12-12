@@ -30,6 +30,11 @@ func Make() {
 	_ = model.Names(nil)       // want `zero value of model.Names: `
 	_ = holder{H: nil, S: nil} // want `zero value of model.Handler: ` `zero value of nilvalue.sink: `
 	_ = []model.Registry{nil}  // want `zero value of model.Registry: `
+	_ = holder{nil, nil}       // want `zero value of model.Handler: ` `zero value of nilvalue.sink: `
+	_ = [1]sink{nil}           // want `zero value of nilvalue.sink: `
+	_ = []sink{0: nil}         // want `zero value of nilvalue.sink: `
+	_ = map[string]sink{"": nil} // want `zero value of nilvalue.sink: `
+	_ = map[sink]int{nil: 1}   // want `zero value of nilvalue.sink: `
 	ch := make(chan sink, 1)
 	ch <- nil // want `zero value of nilvalue.sink: `
 	_ = h
@@ -50,5 +55,7 @@ func Pass(h model.Handler, err error) (*model.Server, error) {
 	}
 	var e error = nil
 	_ = e
+	useNames(nil...)
+	defer panic(nil)
 	return nil, fmt.Errorf("pass: %w", err)
 }

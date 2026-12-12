@@ -6,8 +6,9 @@ import (
 	"golang.org/x/tools/go/analysis/singlechecker"
 
 	"github.com/ianflanagan1/go-analyzer-no-zero-values/nozerovalues"
+	"github.com/ianflanagan1/go-facts-proven-failures/provenfailures"
 )
 
 func main() {
-	singlechecker.Main(nozerovalues.NewAnalyzer())
+	singlechecker.Main(nozerovalues.NewAnalyzer(provenfailures.NewAnalyzer()))
 }

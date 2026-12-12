@@ -137,15 +137,9 @@ func (c checker) checkEmpty(cur inspector.Cursor, lit *ast.CompositeLit, t types
 // checkMissingFields reports each field of st that the keyed or empty
 // literal lit leaves out and whose type holds a project zero.
 func (c checker) checkMissingFields(lit *ast.CompositeLit, st *types.Struct) {
-	set := map[string]bool{}
-	for _, elt := range lit.Elts {
-		kv, ok := elt.(*ast.KeyValueExpr)
-		if !ok {
-			return
-		}
-		if id, ok := kv.Key.(*ast.Ident); ok {
-			set[id.Name] = true
-		}
+	set, ok := keyedFields(lit)
+	if !ok {
+		return
 	}
 	for f := range st.Fields() {
 		if set[f.Name()] || f.Name() == "_" {
@@ -158,6 +152,23 @@ func (c checker) checkMissingFields(lit *ast.CompositeLit, st *types.Struct) {
 	}
 }
 
+// keyedFields returns the names of the fields that the keyed or empty
+// struct literal lit sets, and reports false when it isn't keyed, so sets
+// every field.
+func keyedFields(lit *ast.CompositeLit) (map[string]bool, bool) {
+	set := map[string]bool{}
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			return nil, false
+		}
+		if id, ok := kv.Key.(*ast.Ident); ok {
+			set[id.Name] = true
+		}
+	}
+	return set, true
+}
+
 // checkMissingElements reports an array literal that leaves out elements
 // whose type holds a project zero.
 func (c checker) checkMissingElements(lit *ast.CompositeLit, arr *types.Array) {
@@ -165,23 +176,43 @@ func (c checker) checkMissingElements(lit *ast.CompositeLit, arr *types.Array) {
 	if named == nil {
 		return
 	}
-	covered := map[int64]bool{}
-	next := int64(0)
-	for _, elt := range lit.Elts {
-		if kv, ok := elt.(*ast.KeyValueExpr); ok {
-			if v := c.Pass.TypesInfo.Types[kv.Key].Value; v != nil {
-				if i, exact := constant.Int64Val(constant.ToInt(v)); exact {
-					next = i
-				}
-			}
-		}
-		covered[next] = true
-		next++
-	}
-	if int64(len(covered)) < arr.Len() {
+	if c.countElements(lit) < arr.Len() {
 		c.report(lit.Pos(), named, "array literal leaves out elements, each a %s: set every element, from its factory function",
 			describe(named))
 	}
+}
+
+// countElements returns how many elements the array literal lit sets: one
+// with no index comes after the one before it.
+func (c checker) countElements(lit *ast.CompositeLit) int64 {
+	set := map[int64]bool{}
+	next := int64(0)
+	for _, elt := range lit.Elts {
+		if i, ok := c.elementIndex(elt); ok {
+			next = i
+		}
+		set[next] = true
+		next++
+	}
+	return int64(len(set))
+}
+
+// elementIndex returns the index that elt, an element of an array literal,
+// is written with, and reports false when it has none.
+func (c checker) elementIndex(elt ast.Expr) (int64, bool) {
+	kv, ok := elt.(*ast.KeyValueExpr)
+	if !ok {
+		return 0, false
+	}
+	v := c.Pass.TypesInfo.Types[kv.Key].Value
+	if v == nil {
+		return 0, false
+	}
+	i, exact := constant.Int64Val(constant.ToInt(v))
+	if !exact {
+		return 0, false
+	}
+	return i, true
 }
 
 // checkVarSpec reports each variable a var declaration declares with no
@@ -280,10 +311,21 @@ func (c checker) checkMapIndex(cur inspector.Cursor, ix *ast.IndexExpr) {
 		return
 	}
 	named := c.holds(m.Elem())
-	if named == nil || !isMapRead(cur) || c.Failures.isAllowedReturn(cur) {
+	if named == nil || !isMapRead(cur) || c.Failures.ReturnedBesideFailure(cur) {
 		return
 	}
 	c.report(ix.Pos(), named,
 		"map index read without comma-ok gives a %s for a missing key: read it as v, ok := m[k] and handle a missing key",
 		describe(named))
+}
+
+// checkErrorVars reports each package-level error variable of the package
+// that may be nil: one whose initial value isn't proved non-nil, or that
+// code assigns to.
+func (c checker) checkErrorVars() {
+	for _, v := range c.Failures.NilableErrorVars {
+		c.Pass.Reportf(v.Pos(),
+			"package-level error variable %s may be nil: initialise it with errors.New or fmt.Errorf and never assign to it, "+
+				"so that a zero value returned beside it is never taken for success", v.Name())
+	}
 }

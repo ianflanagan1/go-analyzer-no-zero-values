@@ -33,7 +33,8 @@
 //
 // An empty literal, zero constant, nil or map index is allowed as a result
 // operand of a return, other than the last, in a function whose last result
-// is an error that the return proves non-nil (a value of a concrete type,
+// is an error that the return proves non-nil, as the proven-failures
+// library (github.com/ianflanagan1/go-facts-proven-failures) proves it (a value of a concrete type,
 // errors.New, fmt.Errorf, a helper of the package, a sentinel, or a local
 // variable that an enclosing check proves non-nil), or a bool that is the
 // literal false, so a function reports absence with (T, bool), never a nil
@@ -54,6 +55,7 @@
 package nozerovalues
 
 import (
+	"errors"
 	"flag"
 	"go/ast"
 	"strings"
@@ -61,14 +63,19 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/ast/inspector"
+
+	"github.com/ianflanagan1/go-facts-proven-failures/provenfailures"
 )
 
-// NewAnalyzer returns the analyzer.
-func NewAnalyzer() *analysis.Analyzer {
+// NewAnalyzer returns the analyzer. provenfailuresAnalyzer is the analyzer
+// provenfailures.NewAnalyzer returns. A program that runs this analyzer
+// beside others built on proven-failures passes each of them the same one,
+// so that it works out its proofs once.
+func NewAnalyzer(provenfailuresAnalyzer *analysis.Analyzer) *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name:             "nozerovalues",
 		Doc:              `reports code that makes the zero value of a type the module declares, except as a result returned beside a failure`,
-		Requires:         []*analysis.Analyzer{inspect.Analyzer},
+		Requires:         []*analysis.Analyzer{inspect.Analyzer, provenfailuresAnalyzer},
 		URL:              "",
 		Flags:            *flag.NewFlagSet("nozerovalues", flag.ContinueOnError),
 		RunDespiteErrors: false,
@@ -82,9 +89,13 @@ func NewAnalyzer() *analysis.Analyzer {
 			if !ok {
 				return nil, nil
 			}
-			c := newChecker(pass, in)
+			res, ok := pass.ResultOf[provenfailuresAnalyzer].(provenfailures.Result)
+			if !ok {
+				return nil, errors.New("nozerovalues: no provenfailures result")
+			}
+			c := newChecker(pass, in, res)
 			in.Root().Inspect(nil, c.visit)
-			c.checkSentinels()
+			c.checkErrorVars()
 			return nil, nil
 		},
 	}

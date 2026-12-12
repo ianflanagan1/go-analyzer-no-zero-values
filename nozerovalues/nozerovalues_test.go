@@ -6,6 +6,7 @@ import (
 	"golang.org/x/tools/go/analysis/analysistest"
 
 	"github.com/ianflanagan1/go-analyzer-no-zero-values/nozerovalues"
+	"github.com/ianflanagan1/go-facts-proven-failures/provenfailures"
 )
 
 // Fixtures live under testdata/src at dotted import paths, such as
@@ -15,7 +16,7 @@ import (
 
 func run(t *testing.T, pkg string) {
 	t.Helper()
-	analysistest.Run(t, analysistest.TestData(), nozerovalues.NewAnalyzer(), pkg)
+	analysistest.Run(t, analysistest.TestData(), nozerovalues.NewAnalyzer(provenfailures.NewAnalyzer()), pkg)
 }
 
 func TestAnEmptyStructOrArrayLiteralOfAProjectTypeIsReportedButAnEmptySliceOrMapLiteralIsNot(t *testing.T) {
@@ -93,5 +94,5 @@ func TestAZeroValueInATestFileIsReported(t *testing.T) {
 // The standard library's packages here have no comment that analysistest
 // would read as a want expectation, as runtime's and time's do.
 func TestTheStandardLibrarysOwnCodeIsNotReported(t *testing.T) {
-	analysistest.Run(t, analysistest.TestData(), nozerovalues.NewAnalyzer(), "flag", "strconv")
+	analysistest.Run(t, analysistest.TestData(), nozerovalues.NewAnalyzer(provenfailures.NewAnalyzer()), "flag", "strconv")
 }

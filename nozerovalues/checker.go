@@ -9,27 +9,27 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ast/inspector"
+
+	"github.com/ianflanagan1/go-facts-proven-failures/provenfailures"
 )
 
 // checker holds what reporting a package needs.
 type checker struct {
 	Pass *analysis.Pass
 	// Failures tells whether a return's last operand says the call failed.
-	Failures failures
+	Failures provenfailures.Result
 	// OnlyReturned holds true for each variable that is used, and whose
 	// every use is a result operand allowed beside a failure.
 	OnlyReturned map[*types.Var]bool
 }
 
-func newChecker(pass *analysis.Pass, in *inspector.Inspector) checker {
-	f := newFailures(pass, in)
-	return checker{Pass: pass, Failures: f, OnlyReturned: onlyReturned(f, in)}
+func newChecker(pass *analysis.Pass, in *inspector.Inspector, res provenfailures.Result) checker {
+	return checker{Pass: pass, Failures: res, OnlyReturned: onlyReturned(pass, in, res)}
 }
 
 // onlyReturned maps each variable used in the package to whether every
 // use is a result operand allowed beside a failure.
-func onlyReturned(f failures, in *inspector.Inspector) map[*types.Var]bool {
-	pass := f.Pass
+func onlyReturned(pass *analysis.Pass, in *inspector.Inspector, res provenfailures.Result) map[*types.Var]bool {
 	only := map[*types.Var]bool{}
 	for cur := range in.Root().Preorder((*ast.Ident)(nil)) {
 		id, ok := cur.Node().(*ast.Ident)
@@ -41,7 +41,7 @@ func onlyReturned(f failures, in *inspector.Inspector) map[*types.Var]bool {
 			continue
 		}
 		prev, seen := only[v]
-		only[v] = f.isAllowedReturn(cur) && (!seen || prev)
+		only[v] = res.ReturnedBesideFailure(cur) && (!seen || prev)
 	}
 	return only
 }
@@ -120,22 +120,31 @@ func under(t types.Type) types.Type {
 	return firstTermUnder(iface)
 }
 
+// firstTermUnder returns the underlying type of the first type that an
+// element of iface lists, or nil when none lists one.
 func firstTermUnder(iface *types.Interface) types.Type {
 	for t := range iface.EmbeddedTypes() {
-		if u, ok := types.Unalias(t).(*types.Union); ok {
-			for term := range u.Terms() {
-				return term.Type().Underlying()
-			}
+		if u := elementUnder(t); u != nil {
+			return u
 		}
-		if inner, ok := t.Underlying().(*types.Interface); ok {
-			if u := firstTermUnder(inner); u != nil {
-				return u
-			}
-			continue
-		}
-		return t.Underlying()
 	}
 	return nil
+}
+
+// elementUnder returns the underlying type of the first type that t, an
+// element of an interface, lists: a union's first term, or, for an embedded
+// interface, the first its own elements list, or t itself. It returns nil
+// for an interface that lists none, such as comparable.
+func elementUnder(t types.Type) types.Type {
+	if u, ok := types.Unalias(t).(*types.Union); ok {
+		for term := range u.Terms() {
+			return term.Type().Underlying()
+		}
+	}
+	if inner, ok := t.Underlying().(*types.Interface); ok {
+		return firstTermUnder(inner)
+	}
+	return t.Underlying()
 }
 
 // holds returns the type whose zero value the zero value of t holds: t
@@ -156,10 +165,17 @@ func (c checker) holds(t types.Type) types.Type {
 			return c.holds(u.Elem())
 		}
 	case *types.Struct:
-		for f := range u.Fields() {
-			if named := c.holds(f.Type()); named != nil {
-				return named
-			}
+		return c.fieldHolds(u)
+	}
+	return nil
+}
+
+// fieldHolds returns what the first field of st whose zero value holds a
+// project zero holds, or nil when none does.
+func (c checker) fieldHolds(st *types.Struct) types.Type {
+	for f := range st.Fields() {
+		if named := c.holds(f.Type()); named != nil {
+			return named
 		}
 	}
 	return nil
@@ -224,9 +240,9 @@ func (c checker) report(pos token.Pos, t types.Type, format string, args ...any)
 // of t, a type holds returned. Beside an error that may be nil, it says how
 // to prove the error non-nil.
 func (c checker) reportZero(cur inspector.Cursor, pos token.Pos, t types.Type) {
-	if operand := c.Failures.unprovedError(cur); operand != nil {
+	if operand, ok := c.Failures.UnprovedError(cur); ok {
 		c.report(pos, t, "%s beside %s, an error not known to be non-nil here: %s",
-			describe(t), types.ExprString(operand), proveHint(operand))
+			describe(t), types.ExprString(operand), provenfailures.ProveHint(operand))
 		return
 	}
 	if _, ok := t.(*types.Pointer); ok {
@@ -238,14 +254,4 @@ func (c checker) reportZero(cur inspector.Cursor, pos token.Pos, t types.Type) {
 	c.report(pos, t,
 		"zero value of %s: build it with its factory function, or make it only as a result beside an error known to be non-nil or a false ok in a return",
 		typeName(t))
-}
-
-// proveHint says how to make the error operand a return gives beside a
-// zero value one known to be non-nil.
-func proveHint(operand ast.Expr) string {
-	const fresh = "or return a new error from errors.New or fmt.Errorf, so that a nil error never hands the caller a zero value as a success"
-	if id, ok := ast.Unparen(operand).(*ast.Ident); ok {
-		return "test " + id.Name + " != nil before this return, and return the zero value only where it holds, " + fresh
-	}
-	return "assign it to a variable and test that != nil before this return, " + fresh
 }
