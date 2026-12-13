@@ -10,7 +10,7 @@ A type parameter may be instantiated with a project type unless its constraint's
 
 It reports:
 
-- **An expression that is the zero value of a project type**: an empty struct or array literal, `T{}` or `&T{}`; a literal zero converted to the type, `Port(0)`, `LogLevel("")`, an untyped `0` passed to a `Port` parameter, `var p Port = 0`; and `nil` given to a named interface, func, slice, map or pointer type, or to a pointer to a project type, as an assignment, argument, conversion `(*Server)(nil)`, literal element or field, channel send or return.
+- **An expression that is the zero value of a project type**: an empty struct or array literal, `T{}` or `&T{}`; a literal zero converted to the type, `Port(0)`, `LogLevel("")`, an untyped `0` passed to a `Port` parameter, `var p Port = 0`; and `nil` given to a named interface, func, slice, map or pointer type, or to a pointer to a project type, as an assignment, argument, element added by `append`, conversion `(*Server)(nil)`, literal element or field, channel send or return.
 - **A literal that leaves out a field or array element that holds a project zero**: `Server{Host: h}` leaves out `Port`; `[3]Port{1}` leaves out two elements.
 - **`var x T`, `new(T)` and a named result**, where `T` holds a project zero.
 - **`make([]T, n)`** where `T` holds a project zero and `n` isn't the constant `0`.

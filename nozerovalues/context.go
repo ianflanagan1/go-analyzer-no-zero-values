@@ -163,15 +163,16 @@ func sentType(pass *analysis.Pass, send *ast.SendStmt) types.Type {
 }
 
 // argType returns the type of the parameter that argument i of call is
-// given to, or the type a conversion converts to. It returns nil for a
-// built-in function's, which has no declared type.
+// given to, or the type a conversion converts to. For a built-in function,
+// which has no declared type, it returns only the element type that append
+// adds an argument as.
 func argType(pass *analysis.Pass, call *ast.CallExpr, i int) types.Type {
 	if tv := pass.TypesInfo.Types[call.Fun]; tv.IsType() {
 		return tv.Type
 	}
 	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
-		if _, builtin := pass.TypesInfo.Uses[id].(*types.Builtin); builtin {
-			return nil
+		if b, builtin := pass.TypesInfo.Uses[id].(*types.Builtin); builtin {
+			return builtinArgType(pass, b, call, i)
 		}
 	}
 	sig, ok := typeUnder(pass, call.Fun).(*types.Signature)
@@ -183,6 +184,20 @@ func argType(pass *analysis.Pass, call *ast.CallExpr, i int) types.Type {
 	}
 	if i < sig.Params().Len() {
 		return sig.Params().At(i).Type()
+	}
+	return nil
+}
+
+// builtinArgType returns the type that argument i of call, a call to the
+// built-in b, is given to: for append, each argument after the slice is
+// added as one of its elements, unless the call spreads a slice. It returns
+// nil for every other built-in, none of which stores an argument it is given.
+func builtinArgType(pass *analysis.Pass, b *types.Builtin, call *ast.CallExpr, i int) types.Type {
+	if b.Name() != "append" || i == 0 || call.Ellipsis.IsValid() {
+		return nil
+	}
+	if s, ok := typeUnder(pass, call.Args[0]).(*types.Slice); ok {
+		return s.Elem()
 	}
 	return nil
 }

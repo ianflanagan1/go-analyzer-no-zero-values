@@ -13,6 +13,8 @@ type local struct{ N int }
 
 type idle struct{}
 
+type servers []*model.Server
+
 type holder struct {
 	S    *model.Server
 	Name string
@@ -28,6 +30,8 @@ func Make(n int, m map[string]*model.Server) {
 	var q *model.Server = nil     // want `nil \*model.Server: `
 	q = nil                       // want `nil \*model.Server: `
 	use(nil)                      // want `nil \*model.Server: `
+	_ = append([]*model.Server{}, model.NewServerPtr(), nil) // want `nil \*model.Server: `
+	_ = append(servers{}, nil) // want `nil \*model.Server: `
 	_ = (*model.Server)(nil)      // want `nil \*model.Server: `
 	_ = []*model.Server{nil}      // want `nil \*model.Server: `
 	_ = holder{S: nil, Name: "x"} // want `nil \*model.Server: `
@@ -73,6 +77,7 @@ func Pass(p *model.Server, err error) (*model.Server, error) {
 	_ = &model.Server{Host: "h", Port: 1}
 	_ = []*model.Server{}
 	_ = make([]*model.Server, 0)
+	_ = append([]*model.Server{}, nil...)
 	s, ok := map[string]*model.Server{}["x"]
 	_, _, _, _, _, _ = b, t, i, n, s, ok
 	return p, nil
