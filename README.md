@@ -30,27 +30,9 @@ These pass:
 
 ### Errors proved non-nil
 
-An error operand is proved non-nil when it is:
-
-- a value of a type that isn't an interface, such as `&NotFoundError{}`: an `error` holding it never equals `nil`, even when it is a nil pointer;
-- a call to `errors.New` or `fmt.Errorf`;
-- a call to a function of the package whose one result is an `error` that every one of its returns proves non-nil, such as `func wrongType(p string) error { return fmt.Errorf(…) }`;
-- a sentinel: a package-level error variable of the package whose initial value is proved non-nil and that no code assigns to, or a package-level variable of another package (one in the module is checked by this analyzer where it is declared; one in another module, such as `io.EOF`, is trusted);
-- a local variable whose declaration and every assignment give it a value proved non-nil, such as `err := errors.New("…")` followed only by `err = fmt.Errorf(…)`. A declaration with no value (`var err error`), a parameter, an assignment of one of several results (`_, err := f()`), a range clause, a function literal assigning to it or its address being taken leaves it unproved. This takes every definition, not only those that reach the `return`, so it never needs a flow analysis and never trusts one it can't see;
-- a local variable that a check, in the same function, proves non-nil where the `return` is:
-  - the body of `if err != nil`, or the `else` of `if err == nil`;
-  - a case of a switch with no tag whose one expression proves it, `case err != nil:`;
-  - in a switch on the variable, `switch err`, a case that lists only errors proved non-nil (`case ErrNotFound, ErrGone:`), or the `default` when another case lists `nil`;
-  - after an earlier `if` in a block around the `return` whose condition is false only when the variable is non-nil and whose body always leaves: its last statement is a `return`, `break`, `continue` or a call to `panic`. So `if err == nil { return s, nil }` and `if err == nil { continue }` prove `err` non-nil for the rest of the block.
-
-  The check may be `err != nil`, `errors.As(err, &t)` or `errors.Is(err, sentinel)`, combined with `&&`, `||` and `!` as logic allows: `ok && err != nil` proves it, `ok || err != nil` doesn't, and `if ok || err == nil { return … }` proves it after. The branch, or the rest of the block after an early `if`, must not assign to the variable, and nothing out of sight may: no function literal assigns to it and its address isn't taken. A case entered by `fallthrough` from the one before proves nothing, and no early `if` counts in a function with a `goto`, which could jump past it;
-- `errors.Join` of an argument proved non-nil wherever it is, or of local variables that a check proves one of non-nil, such as `errors.Join(a, b)` inside `if a != nil || b != nil`.
-
-A call to any other function that returns `error`, a field (`s.err`) and `errors.Join` of nothing proved aren't proved. `errors.Join` returns nil when every argument is nil, so it is proved only through an argument.
+[go-facts-proven-failures](https://github.com/ianflanagan1/go-facts-proven-failures) decides which errors are proved non-nil, for this analyzer and for [go-analyzer-no-value-construction-outside-parse-function](https://github.com/ianflanagan1/go-analyzer-no-value-construction-outside-parse-function), which allows a zero value beside a failure under exactly the same conditions. Its README states the rules and lists the known gaps in what it proves. In short: a value of a non-interface type, a call to `errors.New` or `fmt.Errorf` or to a helper that always returns one, a sentinel, a local variable only ever given such values, or a local variable that a check such as `if err != nil` proves non-nil where the `return` is.
 
 A package-level sentinel is proved by what this analyzer sees rather than by its name: in its own package, its initial value must be proved non-nil and no code may assign to it, and anything else is reported where it is declared, so a sentinel of another package in the module was checked there. Requiring an `Err` prefix would add nothing that check doesn't, and would refuse `io.EOF`. [go-analyzer-no-cross-package-global-assignment](https://github.com/ianflanagan1/go-analyzer-no-cross-package-global-assignment) stops another package assigning to it. A variable of another module, such as `io.EOF`, is trusted, since no analyzer here reads its code.
-
-[go-facts-proven-failures](https://github.com/ianflanagan1/go-facts-proven-failures) proves all of this, for this analyzer and for [go-analyzer-no-value-construction-outside-parse-function](https://github.com/ianflanagan1/go-analyzer-no-value-construction-outside-parse-function), which allows a zero value beside a failure under exactly these conditions. Its README lists the known gaps in what it proves.
 
 It reports in test files too, and doesn't report a result beside a failure being read: [go-analyzer-no-result-read-on-failure](https://github.com/ianflanagan1/go-analyzer-no-result-read-on-failure) does.
 
