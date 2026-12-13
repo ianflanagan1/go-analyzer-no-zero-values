@@ -32,6 +32,26 @@ func MakeNamed[S ~[]E, E any](n int) S {
 	return make(S, n) // want `make fills the slice with zero E values`
 }
 
+// AppendNamed appends nil to a type parameter whose core type is a slice of pointers to a project type.
+func AppendNamed[S ~[]*model.Server](s S) S {
+	return append(s, nil) // want `nil \*model.Server: `
+}
+
+// AppendPointer appends nil to a slice of pointers to a type parameter.
+func AppendPointer[T any](s []*T) []*T {
+	return append(s, nil) // want `nil \*T: `
+}
+
+// AppendElement appends nil to a slice of a type parameter that a pointer to a project type may instantiate.
+func AppendElement[P ~*model.Server](s []P) []P {
+	return append(s, nil) // want `zero value of P: `
+}
+
+// AppendBuiltin appends nil to a type parameter whose core type is a slice of pointers to a built-in type.
+func AppendBuiltin[S ~[]*int](s S) S {
+	return append(s, nil)
+}
+
 // New makes a zero value of a type parameter with new.
 func New[T any]() *T {
 	return new(T) // want `new makes a zero T`
