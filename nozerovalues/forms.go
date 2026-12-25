@@ -227,7 +227,7 @@ func (c checker) checkVarSpec(spec *ast.ValueSpec) {
 		return
 	}
 	for _, name := range spec.Names {
-		if v, ok := c.Pass.TypesInfo.Defs[name].(*types.Var); ok && v.Parent() != c.Pass.Pkg.Scope() && c.OnlyReturned[v] {
+		if v, ok := c.Pass.TypesInfo.Defs[name].(*types.Var); ok && v.Parent() != c.Pass.Pkg.Scope() && c.isOnlyReturned(v) {
 			continue
 		}
 		c.report(name.Pos(), named,

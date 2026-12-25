@@ -18,19 +18,20 @@ type checker struct {
 	Pass *analysis.Pass
 	// Failures tells whether a return's last operand says the call failed.
 	Failures provenfailures.Result
-	// OnlyReturned holds true for each variable that is used, and whose
-	// every use is a result operand allowed beside a failure.
-	OnlyReturned map[*types.Var]bool
+	// OnlyReturned holds each variable that is used, and whose every use is
+	// a result operand allowed beside a failure.
+	OnlyReturned map[*types.Var]struct{}
 }
 
 func newChecker(pass *analysis.Pass, in *inspector.Inspector, res provenfailures.Result) checker {
 	return checker{Pass: pass, Failures: res, OnlyReturned: onlyReturned(pass, in, res)}
 }
 
-// onlyReturned maps each variable used in the package to whether every
-// use is a result operand allowed beside a failure.
-func onlyReturned(pass *analysis.Pass, in *inspector.Inspector, res provenfailures.Result) map[*types.Var]bool {
-	only := map[*types.Var]bool{}
+// onlyReturned returns each variable used in the package whose every use
+// is a result operand allowed beside a failure.
+func onlyReturned(pass *analysis.Pass, in *inspector.Inspector, res provenfailures.Result) map[*types.Var]struct{} {
+	used := map[*types.Var]struct{}{}
+	elsewhere := map[*types.Var]struct{}{}
 	for cur := range in.Root().Preorder((*ast.Ident)(nil)) {
 		id, ok := cur.Node().(*ast.Ident)
 		if !ok {
@@ -40,10 +41,22 @@ func onlyReturned(pass *analysis.Pass, in *inspector.Inspector, res provenfailur
 		if !ok {
 			continue
 		}
-		prev, seen := only[v]
-		only[v] = res.ReturnedBesideFailure(cur) && (!seen || prev)
+		used[v] = struct{}{}
+		if !res.ReturnedBesideFailure(cur) {
+			elsewhere[v] = struct{}{}
+		}
 	}
-	return only
+	for v := range elsewhere {
+		delete(used, v)
+	}
+	return used
+}
+
+// isOnlyReturned reports whether v is used, and every use of it is a
+// result operand allowed beside a failure.
+func (c checker) isOnlyReturned(v *types.Var) bool {
+	_, ok := c.OnlyReturned[v]
+	return ok
 }
 
 // projectType returns t when its zero value is a project zero: t is a
