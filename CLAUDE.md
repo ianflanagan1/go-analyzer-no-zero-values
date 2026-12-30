@@ -46,11 +46,10 @@ The custom analyzers the preset runs (in `~/projects/go/custom-analyzers` and
 aren't published yet. Until they are, `go.work` (not committed, a symlink to `../../shared.go.work`, the workspace the Go projects in `~/projects/go` share) lists their
 modules, proven-failures' and this module's among them, and the preset's `fix`, `fix:check` and `analyze` tasks build the analyzers from there and run them on `./...`.
 
-Parallel agent sessions each work in a slot of the worktree pool
-(`task pool:start`; see `~/projects/go/pool-worktrees/README.md`), configured by
-`.config/pool-worktrees.toml`. A slot is at `~/pool-worktrees/go/custom-analyzers/no-zero-values/slot-NN`,
-so a path to anything outside the repository must not be relative: each slot
-gets its own `go.work`, written from the main checkout's with the slot's path in
-place of the main checkout's.
+Parallel agent sessions each work in a pool worktree (see
+`~/projects/go/pool-worktrees/README.md`), so a path to anything outside the
+repository must not be relative: each pool worktree gets its own `go.work`,
+written from the main checkout's with the pool worktree's path in place of the
+main checkout's.
 
 @~/projects/go/pool-worktrees/AGENT.md
